@@ -8,13 +8,13 @@ third_party {
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 3
-    day: 2
+    month: 5
+    day: 6
   }
   homepage: "https://google.github.io/bumble/"
   identifier {
     type: "Git"
     value: "https://github.com/google/bumble"
-    version: "eb64debb622d5059dc5fba8d92d95b63947dcadb"
+    version: "27d02ef18d28cd22094a3bbd23ebc473b3abbcea"
   }
 }
