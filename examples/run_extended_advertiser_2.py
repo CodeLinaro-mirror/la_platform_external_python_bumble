@@ -18,11 +18,11 @@
 import asyncio
 import sys
 
-from bumble.device import AdvertisingParameters, AdvertisingEventProperties, Device
-from bumble.hci import Address
-from bumble.core import AdvertisingData
-from bumble.transport import open_transport
 import bumble.logging
+from bumble.core import AdvertisingData
+from bumble.device import AdvertisingEventProperties, AdvertisingParameters, Device
+from bumble.hci import Address
+from bumble.transport import open_transport
 
 
 # -----------------------------------------------------------------------------
@@ -52,7 +52,7 @@ async def main() -> None:
 
         if device.host.number_of_supported_advertising_sets >= 1:
             advertising_data1 = AdvertisingData(
-                [(AdvertisingData.COMPLETE_LOCAL_NAME, "Bumble 1".encode("utf-8"))]
+                [(AdvertisingData.COMPLETE_LOCAL_NAME, b"Bumble 1")]
             )
 
             set1 = await device.create_advertising_set(
@@ -61,7 +61,7 @@ async def main() -> None:
             print("Selected TX power 1:", set1.selected_tx_power)
 
             advertising_data2 = AdvertisingData(
-                [(AdvertisingData.COMPLETE_LOCAL_NAME, "Bumble 2".encode("utf-8"))]
+                [(AdvertisingData.COMPLETE_LOCAL_NAME, b"Bumble 2")]
             )
 
         # pylint: disable=possibly-used-before-assignment
@@ -78,7 +78,7 @@ async def main() -> None:
 
         if device.host.number_of_supported_advertising_sets >= 3:
             scan_response_data3 = AdvertisingData(
-                [(AdvertisingData.COMPLETE_LOCAL_NAME, "Bumble 3".encode("utf-8"))]
+                [(AdvertisingData.COMPLETE_LOCAL_NAME, b"Bumble 3")]
             )
 
             set3 = await device.create_advertising_set(
@@ -90,7 +90,7 @@ async def main() -> None:
                 ),
                 scan_response_data=bytes(scan_response_data3),
             )
-            print("Selected TX power 3:", set2.selected_tx_power)
+            print("Selected TX power 3:", set3.selected_tx_power)
 
         await hci_transport.source.terminated
 

@@ -18,11 +18,11 @@
 import asyncio
 import sys
 
-from bumble.hci import Address
-from bumble.device import Device
-from bumble.transport import open_transport
-from bumble.snoop import BtSnooper
 import bumble.logging
+from bumble.device import Device
+from bumble.hci import Address
+from bumble.snoop import BtSnooper
+from bumble.transport import open_transport
 
 
 # -----------------------------------------------------------------------------
@@ -48,7 +48,7 @@ async def main() -> None:
             await device.power_on()
             await device.start_scanning()
 
-            await hci_transport.source.wait_for_termination()
+            await hci_transport.source.terminated
 
 
 # -----------------------------------------------------------------------------

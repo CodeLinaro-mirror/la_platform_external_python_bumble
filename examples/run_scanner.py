@@ -17,11 +17,12 @@
 # -----------------------------------------------------------------------------
 import asyncio
 import sys
-from bumble.colors import color
-from bumble.hci import Address
-from bumble.device import Device
-from bumble.transport import open_transport
+
 from bumble import logging
+from bumble.colors import color
+from bumble.device import Device
+from bumble.hci import Address
+from bumble.transport import open_transport
 
 
 # -----------------------------------------------------------------------------
@@ -74,7 +75,7 @@ async def main() -> None:
         await device.power_on()
         await device.start_scanning(filter_duplicates=filter_duplicates)
 
-        await hci_transport.source.wait_for_termination()
+        await hci_transport.source.terminated
 
 
 # -----------------------------------------------------------------------------

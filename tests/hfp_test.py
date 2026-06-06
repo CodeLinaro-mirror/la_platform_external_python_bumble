@@ -18,17 +18,13 @@
 import asyncio
 import logging
 import os
+
 import pytest
 import pytest_asyncio
 
-from typing import Optional
+from bumble import core, hci, hfp, rfcomm
 
 from .test_utils import TwoDevices
-from bumble import core
-from bumble import hfp
-from bumble import rfcomm
-from bumble import hci
-
 
 # -----------------------------------------------------------------------------
 # Logging
@@ -116,8 +112,8 @@ def _default_ag_sdp_features() -> hfp.AgSdpFeature:
 
 # -----------------------------------------------------------------------------
 async def make_hfp_connections(
-    hf_config: Optional[hfp.HfConfiguration] = None,
-    ag_config: Optional[hfp.AgConfiguration] = None,
+    hf_config: hfp.HfConfiguration | None = None,
+    ag_config: hfp.AgConfiguration | None = None,
 ):
     if not hf_config:
         hf_config = _default_hf_configuration()

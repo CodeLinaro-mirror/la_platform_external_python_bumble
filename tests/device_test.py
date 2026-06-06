@@ -20,13 +20,13 @@ import functools
 import logging
 import os
 from unittest import mock
+
 import pytest
 
-from bumble.core import (
-    PhysicalTransport,
-    ConnectionParameters,
-)
+from bumble import gatt, hci, utils
+from bumble.core import PhysicalTransport
 from bumble.device import (
+    Advertisement,
     AdvertisingEventProperties,
     AdvertisingParameters,
     CigParameters,
@@ -35,27 +35,22 @@ from bumble.device import (
     Device,
     PeriodicAdvertisingParameters,
 )
-from bumble.host import DataPacketQueue, Host
-from bumble import device
-from bumble import hci
 from bumble.hci import (
     HCI_ACCEPT_CONNECTION_REQUEST_COMMAND,
     HCI_COMMAND_STATUS_PENDING,
+    HCI_CONNECTION_FAILED_TO_BE_ESTABLISHED_ERROR,
     HCI_CREATE_CONNECTION_COMMAND,
     HCI_SUCCESS,
-    HCI_CONNECTION_FAILED_TO_BE_ESTABLISHED_ERROR,
     Address,
-    OwnAddressType,
-    Role,
-    HCI_Command_Complete_Event,
     HCI_Command_Status_Event,
     HCI_Connection_Complete_Event,
     HCI_Connection_Request_Event,
     HCI_Error,
     HCI_Packet,
+    OwnAddressType,
+    Role,
 )
-from bumble import utils
-from bumble import gatt
+from bumble.host import DataPacketQueue, Host
 
 from .test_utils import TwoDevices, async_barrier
 
@@ -151,17 +146,17 @@ async def test_device_connect_parallel():
             )
         )
 
-        assert (yield) == None
+        assert (yield) is None
 
     def d1_flow():
         packet = HCI_Packet.from_bytes((yield))
         assert packet.name == 'HCI_ACCEPT_CONNECTION_REQUEST_COMMAND'
 
         d1.host.on_hci_packet(
-            HCI_Command_Complete_Event(
+            HCI_Command_Status_Event(
+                status=HCI_COMMAND_STATUS_PENDING,
                 num_hci_command_packets=1,
                 command_opcode=HCI_ACCEPT_CONNECTION_REQUEST_COMMAND,
-                return_parameters=b"\x00",
             )
         )
 
@@ -185,17 +180,17 @@ async def test_device_connect_parallel():
             )
         )
 
-        assert (yield) == None
+        assert (yield) is None
 
     def d2_flow():
         packet = HCI_Packet.from_bytes((yield))
         assert packet.name == 'HCI_ACCEPT_CONNECTION_REQUEST_COMMAND'
 
         d2.host.on_hci_packet(
-            HCI_Command_Complete_Event(
+            HCI_Command_Status_Event(
+                status=HCI_COMMAND_STATUS_PENDING,
                 num_hci_command_packets=1,
                 command_opcode=HCI_ACCEPT_CONNECTION_REQUEST_COMMAND,
-                return_parameters=b"\x00",
             )
         )
 
@@ -219,7 +214,7 @@ async def test_device_connect_parallel():
             )
         )
 
-        assert (yield) == None
+        assert (yield) is None
 
     d0.host.set_packet_sink(Sink(d0_flow()))
     d1.host.set_packet_sink(Sink(d1_flow()))
@@ -244,10 +239,10 @@ async def test_device_connect_parallel():
         ]
     )
 
-    assert type(c01) == Connection
-    assert type(c02) == Connection
-    assert type(a10) == Connection
-    assert type(a20) == Connection
+    assert isinstance(c01, Connection)
+    assert isinstance(c02, Connection)
+    assert isinstance(a10, Connection)
+    assert isinstance(a20, Connection)
 
     assert c01.handle == a10.handle and c01.handle == 0x100
     assert c02.handle == a20.handle and c02.handle == 0x101
@@ -289,50 +284,71 @@ async def test_legacy_advertising():
 @pytest.mark.asyncio
 async def test_legacy_advertising_disconnection(auto_restart):
     devices = TwoDevices()
-    device = devices[0]
-    devices.controllers[0].le_features = bytes.fromhex('ffffffffffffffff')
-    await device.power_on()
-    peer_address = Address('F0:F1:F2:F3:F4:F5')
-    await device.start_advertising(auto_restart=auto_restart)
-    device.on_connection(
-        0x0001,
-        PhysicalTransport.LE,
-        peer_address,
-        None,
-        None,
-        Role.PERIPHERAL,
-        ConnectionParameters(0, 0, 0),
+    for controller in devices.controllers:
+        controller.le_features |= hci.LeFeatureMask.LE_EXTENDED_ADVERTISING
+    for dev in devices:
+        await dev.power_on()
+    await devices[0].start_advertising(
+        auto_restart=auto_restart, advertising_interval_min=1.0
     )
+    connection = await devices[1].connect(devices[0].random_address)
 
-    device.on_advertising_set_termination(
-        HCI_SUCCESS, device.legacy_advertising_set.advertising_handle, 0x0001, 0
-    )
+    await connection.disconnect()
 
-    device.on_disconnection(0x0001, 0)
     await async_barrier()
     await async_barrier()
 
     if auto_restart:
-        assert device.legacy_advertising_set
+        assert devices[0].legacy_advertising_set
         started = asyncio.Event()
-        if not device.is_advertising:
-            device.legacy_advertising_set.once('start', started.set)
+        if not devices[0].is_advertising:
+            devices[0].legacy_advertising_set.once('start', started.set)
             await asyncio.wait_for(started.wait(), _TIMEOUT)
-        assert device.is_advertising
+        assert devices[0].is_advertising
     else:
-        assert not device.is_advertising
+        assert not devices[0].is_advertising
 
 
 # -----------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_extended_advertising():
-    device = TwoDevices()[0]
-    await device.power_on()
+async def test_le_multiple_connects():
+    devices = TwoDevices()
+    for controller in devices.controllers:
+        controller.le_features |= hci.LeFeatureMask.LE_EXTENDED_ADVERTISING
+    for dev in devices:
+        await dev.power_on()
+    await devices[0].start_advertising(auto_restart=True, advertising_interval_min=1.0)
+
+    connection = await devices[1].connect(devices[0].random_address)
+    await connection.disconnect()
+
+    await async_barrier()
+    await async_barrier()
+
+    # a second connection attempt is working
+    connection = await devices[1].connect(devices[0].random_address)
+    await connection.disconnect()
+
+
+# -----------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_advertising_and_scanning():
+    devices = TwoDevices()
+    for dev in devices:
+        await dev.power_on()
+
+    # Start scanning
+    advertisements = asyncio.Queue[Advertisement]()
+    devices[1].on(devices[1].EVENT_ADVERTISEMENT, advertisements.put_nowait)
+    await devices[1].start_scanning()
 
     # Start advertising
-    advertising_set = await device.create_advertising_set()
-    assert device.extended_advertising_sets
+    advertising_set = await devices[0].create_advertising_set(advertising_data=b'123')
+    assert devices[0].extended_advertising_sets
     assert advertising_set.enabled
+
+    advertisement = await asyncio.wait_for(advertisements.get(), _TIMEOUT)
+    assert advertisement.data_bytes == b'123'
 
     # Stop advertising
     await advertising_set.stop()
@@ -346,32 +362,33 @@ async def test_extended_advertising():
 )
 @pytest.mark.asyncio
 async def test_extended_advertising_connection(own_address_type):
-    device = TwoDevices()[0]
-    await device.power_on()
-    peer_address = Address('F0:F1:F2:F3:F4:F5')
-    advertising_set = await device.create_advertising_set(
-        advertising_parameters=AdvertisingParameters(own_address_type=own_address_type)
+    devices = TwoDevices()
+    for dev in devices:
+        await dev.power_on()
+    advertising_set = await devices[0].create_advertising_set(
+        advertising_parameters=AdvertisingParameters(
+            own_address_type=own_address_type, primary_advertising_interval_min=1.0
+        )
     )
-    device.on_connection(
-        0x0001,
-        PhysicalTransport.LE,
-        peer_address,
-        None,
-        None,
-        Role.PERIPHERAL,
-        ConnectionParameters(0, 0, 0),
+    await asyncio.wait_for(
+        devices[1].connect(advertising_set.random_address or devices[0].public_address),
+        _TIMEOUT,
     )
-    device.on_advertising_set_termination(
-        HCI_SUCCESS,
-        advertising_set.advertising_handle,
-        0x0001,
-        0,
-    )
+    await async_barrier()
+
+    # Advertising set should be terminated after connected.
+    assert not advertising_set.enabled
 
     if own_address_type == OwnAddressType.PUBLIC:
-        assert device.lookup_connection(0x0001).self_address == device.public_address
+        assert (
+            devices[0].lookup_connection(0x0001).self_address
+            == devices[0].public_address
+        )
     else:
-        assert device.lookup_connection(0x0001).self_address == device.random_address
+        assert (
+            devices[0].lookup_connection(0x0001).self_address
+            == devices[0].random_address
+        )
 
     await async_barrier()
 
@@ -385,7 +402,7 @@ async def test_extended_advertising_connection(own_address_type):
 async def test_extended_advertising_connection_out_of_order(own_address_type):
     devices = TwoDevices()
     device = devices[0]
-    devices.controllers[0].le_features = bytes.fromhex('ffffffffffffffff')
+    devices.controllers[0].le_features |= hci.LeFeatureMask.LE_EXTENDED_ADVERTISING
     await device.power_on()
     advertising_set = await device.create_advertising_set(
         advertising_parameters=AdvertisingParameters(own_address_type=own_address_type)
@@ -396,14 +413,15 @@ async def test_extended_advertising_connection_out_of_order(own_address_type):
         0x0001,
         0,
     )
-    device.on_connection(
+    device.on_le_connection(
         0x0001,
-        PhysicalTransport.LE,
         Address('F0:F1:F2:F3:F4:F5'),
         None,
         None,
         Role.PERIPHERAL,
-        ConnectionParameters(0, 0, 0),
+        0,
+        0,
+        0,
     )
 
     if own_address_type == OwnAddressType.PUBLIC:
@@ -448,7 +466,9 @@ async def test_get_remote_le_features():
     devices = TwoDevices()
     await devices.setup_connection()
 
-    assert (await devices.connections[0].get_remote_le_features()) is not None
+    assert (
+        await devices.connections[0].get_remote_le_features()
+    ) == devices.controllers[1].le_features
 
 
 # -----------------------------------------------------------------------------
@@ -622,7 +642,9 @@ async def test_le_request_subrate():
     def on_le_subrate_change():
         q.put_nowait(lambda: None)
 
-    devices.connections[0].on(Connection.EVENT_LE_SUBRATE_CHANGE, on_le_subrate_change)
+    devices.connections[0].on(
+        Connection.EVENT_CONNECTION_PARAMETERS_UPDATE, on_le_subrate_change
+    )
 
     await devices[0].send_command(
         hci.HCI_LE_Subrate_Request_Command(
@@ -761,6 +783,63 @@ async def test_inquiry_result_with_rssi():
         )
     )
     m.assert_called_with(hci.Address("00:11:22:33:44:55/P"), 3, mock.ANY, 5)
+
+
+# -----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "roles",
+    (
+        (hci.Role.PERIPHERAL, hci.Role.CENTRAL),
+        (hci.Role.CENTRAL, hci.Role.PERIPHERAL),
+    ),
+)
+@pytest.mark.asyncio
+async def test_accept_classic_connection(roles: tuple[hci.Role, hci.Role]):
+    devices = TwoDevices()
+    devices[0].classic_enabled = True
+    devices[1].classic_enabled = True
+    await devices[0].power_on()
+    await devices[1].power_on()
+
+    accept_task = asyncio.create_task(devices[1].accept(role=roles[1]))
+    await devices[0].connect(
+        devices[1].public_address, transport=PhysicalTransport.BR_EDR
+    )
+    await accept_task
+
+    assert devices.connections[0]
+    assert devices.connections[0].role == roles[0]
+    assert devices.connections[1]
+    assert devices.connections[1].role == roles[1]
+
+
+# -----------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_remote_name_request():
+    devices = TwoDevices()
+    devices[0].classic_enabled = True
+    devices[1].classic_enabled = True
+    expected_name = devices[1].name = "An Awesome Name"
+    await devices[0].power_on()
+    await devices[1].power_on()
+    actual_name = await devices[0].request_remote_name(devices[1].public_address)
+    assert actual_name == expected_name
+
+
+# -----------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_get_remote_classic_features():
+    devices = TwoDevices()
+    devices[0].classic_enabled = True
+    devices[1].classic_enabled = True
+    await devices[0].power_on()
+    await devices[1].power_on()
+    connection = await devices[0].connect_classic(devices[1].public_address)
+
+    assert (
+        await asyncio.wait_for(connection.get_remote_classic_features(), _TIMEOUT)
+        == devices.controllers[1].lmp_features
+    )
 
 
 # -----------------------------------------------------------------------------

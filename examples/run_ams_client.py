@@ -16,21 +16,21 @@
 # Imports
 # -----------------------------------------------------------------------------
 import asyncio
-import sys
-import os
 import logging
-from bumble.colors import color
+import os
+import sys
 
+from bumble.colors import color
 from bumble.device import Device, Peer
-from bumble.transport import open_transport
 from bumble.profiles.ams import (
     AmsClient,
     EntityId,
     PlayerAttributeId,
     QueueAttributeId,
-    TrackAttributeId,
     RemoteCommandId,
+    TrackAttributeId,
 )
+from bumble.transport import open_transport
 
 
 # -----------------------------------------------------------------------------
@@ -49,9 +49,9 @@ async def handle_command_client(
                 await ams_client.command(RemoteCommandId[command.upper()])
                 continue
         except Exception as error:
-            writer.write(f"ERROR: {error}\n".encode("utf-8"))
+            writer.write(f"ERROR: {error}\n".encode())
 
-        writer.write(f"unknown command {command}\n".encode("utf-8"))
+        writer.write(f"unknown command {command}\n".encode())
 
 
 # -----------------------------------------------------------------------------

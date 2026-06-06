@@ -16,27 +16,26 @@
 # Imports
 # -----------------------------------------------------------------------------
 import asyncio
-import json
-import sys
 import io
+import json
 import logging
-from typing import Iterable, Optional
+import sys
+from collections.abc import Iterable
 
-import websockets
+import websockets.asyncio.server
 
 import bumble.core
+import bumble.logging
+from bumble import hci, hfp, rfcomm
+from bumble.core import PhysicalTransport
 from bumble.device import Device, ScoLink
 from bumble.transport import open_transport
-from bumble.core import PhysicalTransport
-from bumble import hci, rfcomm, hfp
-import bumble.logging
-
 
 logger = logging.getLogger(__name__)
 
-ws: Optional[websockets.WebSocketServerProtocol] = None
-ag_protocol: Optional[hfp.AgProtocol] = None
-source_file: Optional[io.BufferedReader] = None
+ws: websockets.asyncio.server.ServerConnection | None = None
+ag_protocol: hfp.AgProtocol | None = None
+source_file: io.BufferedReader | None = None
 
 
 def _default_configuration() -> hfp.AgConfiguration:
@@ -101,13 +100,9 @@ def on_sco_packet(packet: hci.HCI_SynchronousDataPacket):
     if source_file and (pcm_data := source_file.read(packet.data_total_length)):
         assert ag_protocol
         host = ag_protocol.dlc.multiplexer.l2cap_channel.connection.device.host
-        host.send_hci_packet(
-            hci.HCI_SynchronousDataPacket(
-                connection_handle=packet.connection_handle,
-                packet_status=0,
-                data_total_length=len(pcm_data),
-                data=pcm_data,
-            )
+        host.send_sco_sdu(
+            connection_handle=packet.connection_handle,
+            sdu=pcm_data,
         )
 
 
@@ -115,8 +110,7 @@ def on_hfp_state_change(connected: bool):
     send_message(type='hfp_state_change', connected=connected)
 
 
-async def ws_server(ws_client: websockets.WebSocketServerProtocol, path: str):
-    del path
+async def ws_server(ws_client: websockets.asyncio.server.ServerConnection):
     global ws
     ws = ws_client
 
@@ -274,7 +268,7 @@ async def main() -> None:
 
             on_dlc(session)
 
-        await websockets.serve(ws_server, port=8888)
+        await websockets.asyncio.server.serve(ws_server, port=8888)
 
         if len(sys.argv) >= 5:
             global source_file

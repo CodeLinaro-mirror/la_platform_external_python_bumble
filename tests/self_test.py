@@ -19,25 +19,22 @@ import asyncio
 import itertools
 import logging
 import os
-import pytest
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from bumble.core import PhysicalTransport
+import pytest
+
+from bumble.core import PhysicalTransport, ProtocolError
 from bumble.device import Peer
-from bumble.gatt import Service, Characteristic
+from bumble.gatt import Characteristic, Service
+from bumble.hci import Role
 from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.smp import (
-    SMP_PAIRING_NOT_SUPPORTED_ERROR,
-    SMP_CONFIRM_VALUE_FAILED_ERROR,
+    ErrorCode,
     OobContext,
     OobLegacyContext,
 )
-from bumble.core import ProtocolError
-from bumble.hci import Role
 
-from .test_utils import TwoDevices
-
+from .test_utils import TwoDevices, async_barrier
 
 # -----------------------------------------------------------------------------
 # Logging
@@ -58,14 +55,14 @@ async def test_self_disconnection():
     two_devices = TwoDevices()
     await two_devices.setup_connection()
     await two_devices.connections[0].disconnect()
-    assert two_devices.connections[0] is None
-    assert two_devices.connections[1] is None
+    await async_barrier()
+    assert not two_devices.connections
 
     two_devices = TwoDevices()
     await two_devices.setup_connection()
     await two_devices.connections[1].disconnect()
-    assert two_devices.connections[0] is None
-    assert two_devices.connections[1] is None
+    await async_barrier()
+    assert not two_devices.connections
 
 
 # -----------------------------------------------------------------------------
@@ -82,7 +79,8 @@ async def test_self_classic_connection(responder_role):
     two_devices.devices[1].classic_enabled = True
 
     # Start
-    await two_devices.setup_connection()
+    for dev in two_devices.devices:
+        await dev.power_on()
 
     # Connect the two devices
     await asyncio.gather(
@@ -379,7 +377,7 @@ async def test_self_smp_reject():
         await _test_self_smp_with_configs(None, rejecting_pairing_config)
         paired = True
     except ProtocolError as error:
-        assert error.error_code == SMP_PAIRING_NOT_SUPPORTED_ERROR
+        assert error.error_code == ErrorCode.PAIRING_NOT_SUPPORTED
 
     assert not paired
 
@@ -404,7 +402,7 @@ async def test_self_smp_wrong_pin():
         )
         paired = True
     except ProtocolError as error:
-        assert error.error_code == SMP_CONFIRM_VALUE_FAILED_ERROR
+        assert error.error_code == ErrorCode.CONFIRM_VALUE_FAILED
 
     assert not paired
 
@@ -420,8 +418,9 @@ async def test_self_smp_over_classic():
     two_devices.devices[1].classic_enabled = True
 
     # Connect the two devices
-    await two_devices.devices[0].power_on()
-    await two_devices.devices[1].power_on()
+    for dev in two_devices.devices:
+        await dev.power_on()
+
     await asyncio.gather(
         two_devices.devices[0].connect(
             two_devices.devices[1].public_address, transport=PhysicalTransport.BR_EDR
@@ -534,11 +533,11 @@ async def test_self_smp_oob_sc():
 
     with pytest.raises(ProtocolError) as error:
         await _test_self_smp_with_configs(pairing_config_1, pairing_config_4)
-    assert error.value.error_code == SMP_CONFIRM_VALUE_FAILED_ERROR
+    assert error.value.error_code == ErrorCode.CONFIRM_VALUE_FAILED
 
     with pytest.raises(ProtocolError):
         await _test_self_smp_with_configs(pairing_config_4, pairing_config_1)
-    assert error.value.error_code == SMP_CONFIRM_VALUE_FAILED_ERROR
+    assert error.value.error_code == ErrorCode.CONFIRM_VALUE_FAILED
 
 
 # -----------------------------------------------------------------------------

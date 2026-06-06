@@ -18,19 +18,23 @@
 import asyncio
 import logging
 import os
+import re
+
 import pytest
 
-from bumble.core import UUID, BT_L2CAP_PROTOCOL_ID
+from bumble import sdp
+from bumble.core import BT_L2CAP_PROTOCOL_ID, UUID
 from bumble.sdp import (
-    DataElement,
-    ServiceAttribute,
-    Client,
-    SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID,
     SDP_BROWSE_GROUP_LIST_ATTRIBUTE_ID,
+    SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID,
     SDP_PUBLIC_BROWSE_ROOT,
     SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID,
-    SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID,
+    SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID,
+    Client,
+    DataElement,
+    ServiceAttribute,
 )
+
 from .test_utils import TwoDevices
 
 # -----------------------------------------------------------------------------
@@ -202,6 +206,16 @@ def sdp_records(record_count=1):
         ]
         for i in range(record_count)
     }
+
+
+# -----------------------------------------------------------------------------
+def test_pdu_parameter_length(caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    pdu = sdp.SDP_ErrorResponse(
+        transaction_id=0, error_code=sdp.ErrorCode.INVALID_SDP_VERSION
+    )
+    assert sdp.SDP_PDU.from_bytes(bytes(pdu)) == pdu
+    assert not re.search("Expect \d+ bytes, got \d+", caplog.text)
 
 
 # -----------------------------------------------------------------------------

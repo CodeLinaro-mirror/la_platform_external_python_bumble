@@ -17,24 +17,20 @@
 # -----------------------------------------------------------------------------
 import asyncio
 import contextlib
-import sys
-import json
 import functools
-from typing import Optional
+import json
+import sys
 
-import websockets
+import websockets.asyncio.server
 
-from bumble import rfcomm
-from bumble import hci
-from bumble.device import Device, Connection
-from bumble.transport import open_transport
-from bumble import hfp
-from bumble.hfp import HfProtocol
 import bumble.logging
+from bumble import hci, hfp, rfcomm
+from bumble.device import Connection, Device
+from bumble.hfp import HfProtocol
+from bumble.transport import open_transport
 
-
-ws: Optional[websockets.WebSocketServerProtocol] = None
-hf_protocol: Optional[HfProtocol] = None
+ws: websockets.asyncio.server.ServerConnection | None = None
+hf_protocol: HfProtocol | None = None
 
 
 # -----------------------------------------------------------------------------
@@ -146,7 +142,7 @@ async def main() -> None:
         await device.set_connectable(True)
 
         # Start the UI websocket server to offer a few buttons and input boxes
-        async def serve(websocket: websockets.WebSocketServerProtocol, _path):
+        async def serve(websocket: websockets.asyncio.server.ServerConnection):
             global ws
             ws = websocket
             async for message in websocket:
@@ -169,9 +165,9 @@ async def main() -> None:
                             response = str(await hf_protocol.query_current_calls())
                             await websocket.send(response)
 
-        await websockets.serve(serve, 'localhost', 8989)
+        await websockets.asyncio.server.serve(serve, 'localhost', 8989)
 
-        await hci_transport.source.wait_for_termination()
+        await hci_transport.source.terminated
 
 
 # -----------------------------------------------------------------------------

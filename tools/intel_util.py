@@ -12,21 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
+
 # -----------------------------------------------------------------------------
 # Imports
 # -----------------------------------------------------------------------------
 import logging
-import asyncio
-from typing import Any, Optional
+from typing import Any
 
 import click
 
-from bumble.colors import color
+import bumble.logging
 from bumble import transport
+from bumble.colors import color
 from bumble.drivers import intel
 from bumble.host import Host
-import bumble.logging
-
 
 # -----------------------------------------------------------------------------
 # Logging
@@ -47,7 +47,7 @@ def print_device_info(device_info: dict[intel.ValueType, Any]) -> None:
 
 
 # -----------------------------------------------------------------------------
-async def get_driver(host: Host, force: bool) -> Optional[intel.Driver]:
+async def get_driver(host: Host, force: bool) -> intel.Driver | None:
     # Create a driver
     driver = await intel.Driver.for_host(host, force)
     if driver is None:
